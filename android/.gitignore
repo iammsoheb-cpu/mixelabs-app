@@ -1,0 +1,11 @@
+*.apk
+*.aab
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.cxx/
+app/src/main/assets/public
+app/src/main/assets/capacitor.config.json
+app/src/main/assets/capacitor.plugins.json
