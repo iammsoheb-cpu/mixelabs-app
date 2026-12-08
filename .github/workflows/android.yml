@@ -1,0 +1,75 @@
+name: Build Android app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.8.2"
+
+      - name: Install
+        run: npm install --no-audit --no-fund
+
+      - name: Firebase config (for push notifications)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            echo "push: enabled"
+          elif [ -f android/app/google-services.json ]; then
+            echo "push: enabled (file in repo)"
+          else
+            echo "push: NOT enabled (no google-services.json yet) - building without it"
+            npm uninstall @capacitor/push-notifications
+          fi
+
+      - name: App icon and splash screen
+        run: |
+          pip install --quiet pillow
+          python3 tools/make_icons.py
+          npx -y @capacitor/assets@4 generate --android --iconBackgroundColor '#09090A' --splashBackgroundColor '#09090A'
+
+      - name: Sync Capacitor
+        run: npx cap sync android
+
+      - name: Build APK
+        run: gradle -p android assembleDebug --no-daemon --stacktrace
+
+      - name: Keep the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mixelabs-app
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Put the APK on the "builds" branch
+        run: |
+          mkdir -p /tmp/out && cp android/app/build/outputs/apk/debug/app-debug.apk /tmp/out/MixeLabs.apk
+          cd /tmp/out
+          git init -q -b builds
+          git config user.name "build-bot"; git config user.email "build-bot@users.noreply.github.com"
+          git add MixeLabs.apk
+          git commit -q -m "APK from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" builds
